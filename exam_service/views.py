@@ -496,3 +496,188 @@ def autosave(request, attempt_id):
             "status": attempt.status,
         }
     )
+# ------------------------------------------------- submit / session detail
+
+
+def parse_answers(data):
+    """Validate the 'answers' list of a request body.
+
+    Returns (parsed, error_response) where
+    parsed = {question_id: (selected_choice_id or None, answer_text)}.
+    """
+    answers = data.get("answers", [])
+    if not isinstance(answers, list):
+        return None, error("answers must be a list", 400)
+
+    parsed = {}
+    for a in answers:
+        if (
+            not isinstance(a, dict)
+            or not isinstance(a.get("questionId"), str)
+            or a["questionId"] in parsed
+        ):
+            return None, error("Each answer needs a unique string questionId", 400)
+        choice_id = a.get("selectedChoiceId")
+        text = a.get("answerText", "")
+        if choice_id is not None and not isinstance(choice_id, str):
+            return None, error("selectedChoiceId must be a string", 400)
+        if not isinstance(text, str):
+            return None, error("answerText must be text", 400)
+        parsed[a["questionId"]] = (choice_id, text)
+    return parsed, None
+
+
+def save_answers(attempt, parsed):
+    """Validate answers against the attempt's exam, then save them.
+    Returns an error response, or None on success. Call inside transaction.atomic()."""
+    if not parsed:
+        return None
+
+    questions = {
+        q.question_id: q
+        for q in Question.objects.filter(
+            exam=attempt.exam, question_id__in=parsed.keys()
+        )
+    }
+    unknown = sorted(set(parsed) - set(questions))
+    if unknown:
+        return error(f"Unknown questionId for this exam: {unknown}", 400)
+
+    wanted = {c for c, _ in parsed.values() if c}
+    choices = {
+        c.choice_id: c
+        for c in Choice.objects.filter(
+            choice_id__in=wanted, question__exam=attempt.exam
+        )
+    }
+    for qid, (choice_id, _) in parsed.items():
+        if choice_id and (
+            choice_id not in choices or choices[choice_id].question_id != qid
+        ):
+            return error(f"selectedChoiceId does not belong to {qid}", 400)
+
+    for qid, (choice_id, text) in parsed.items():
+        Answer.objects.update_or_create(
+            attempt=attempt,
+            question=questions[qid],
+            defaults={
+                "selected_choice": choices.get(choice_id) if choice_id else None,
+                "answer_text": text,
+            },
+        )
+    return None
+
+
+@api_view(["POST"])
+def submit_session(request, attempt_id):
+    """Student finishes the exam. Body is optional: you may send the final
+    answers (and timeRemaining) and they are saved before the attempt is locked."""
+    if request.user_role not in {"STUDENT", "ADMIN"}:
+        return error("Forbidden", 403)
+
+    data = request.data
+    if not isinstance(data, dict):
+        return error("Body must be a JSON object", 400)
+
+    parsed, failure = parse_answers(data)
+    if failure:
+        return failure
+
+    time_remaining = data.get("timeRemaining")
+    if time_remaining is not None:
+        time_remaining = clean_int(time_remaining, 0)
+        if time_remaining is None:
+            return error("timeRemaining must be an integer >= 0 (seconds)", 400)
+
+    with transaction.atomic():
+        attempt = (
+            Attempt.objects.select_for_update()
+            .select_related("exam")
+            .filter(attempt_id=attempt_id)
+            .first()
+        )
+        # 404 (not 403) so students can't discover other students' attempts.
+        if attempt is None or (
+            request.user_role == "STUDENT" and attempt.student_id not in my_ids(request)
+        ):
+            return error("Attempt not found", 404)
+        if attempt.status == Attempt.Status.SUBMITTED:
+            return error("This exam was already submitted", 409)
+        if attempt.status != Attempt.Status.IN_PROGRESS:
+            return error(f"Attempt is {attempt.status}; cannot submit", 409)
+
+        if time_remaining is not None and time_remaining > attempt.time_remaining:
+            return error("timeRemaining cannot increase", 400)
+
+        failure = save_answers(attempt, parsed)
+        if failure:
+            return failure
+
+        now = timezone.now()
+        if time_remaining is not None:
+            attempt.time_remaining = time_remaining
+        attempt.status = Attempt.Status.SUBMITTED
+        attempt.submitted_at = now
+        attempt.last_saved_at = now
+        attempt.save(
+            update_fields=["status", "submitted_at", "last_saved_at", "time_remaining"]
+        )
+
+    return Response(
+        {
+            "attemptId": attempt.attempt_id,
+            "submittedAt": iso(attempt.submitted_at),
+            "status": attempt.status,
+        }
+    )
+
+
+@api_view(["GET"])
+def get_session(request, attempt_id):
+    """The student's saved answers for one attempt.
+    Student: own attempt only. Instructor: only exams they own. Admin: any."""
+    if request.user_role not in ALL_ROLES:
+        return error("Forbidden", 403)
+
+    attempt = (
+        Attempt.objects.select_related("exam").filter(attempt_id=attempt_id).first()
+    )
+    if attempt is None:
+        return error("Attempt not found", 404)
+
+    if request.user_role == "STUDENT":
+        if attempt.student_id not in my_ids(request):
+            return error("Attempt not found", 404)
+    elif request.user_role == "INSTRUCTOR":
+        if attempt.exam.instructor_id not in my_ids(request):
+            return error("Forbidden", 403)
+
+    answers = attempt.answers.select_related("question", "selected_choice").order_by(
+        "question__order_number"
+    )
+
+    return Response(
+        {
+            "attemptId": attempt.attempt_id,
+            "examId": attempt.exam_id,
+            "studentId": attempt.student_id,
+            "status": attempt.status,
+            "startedAt": iso(attempt.started_at),
+            "submittedAt": iso(attempt.submitted_at),
+            "timeRemaining": attempt.time_remaining,
+            "answers": [
+                {
+                    "questionId": a.question_id,
+                    "orderNumber": a.question.order_number,
+                    "questionText": a.question.question_text,
+                    "questionType": a.question.question_type,
+                    "selectedChoiceId": a.selected_choice_id,
+                    "selectedChoiceText": (
+                        a.selected_choice.choice_text if a.selected_choice else None
+                    ),
+                    "answerText": a.answer_text,
+                }
+                for a in answers
+            ],
+        }
+    )
