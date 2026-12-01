@@ -40,7 +40,10 @@ def iso(dt):
 
 
 def my_ids(request):
-    return {request.user_id, request.user_code}
+    ids = {request.user_id, request.user_code}
+    if getattr(request, "student_id", None):
+        ids.add(str(request.student_id))
+    return ids
 
 
 def clean_int(value, minimum=0):
@@ -208,7 +211,12 @@ def list_exams(request):
     if request.user_role == "INSTRUCTOR":
         queryset = queryset.filter(instructor_id__in=my_ids(request))
     elif request.user_role == "STUDENT":
-        queryset = queryset.exclude(status=Exam.Status.PENDING)
+        student_id = getattr(request, "student_id", None)
+        queryset = [
+            e
+            for e in queryset.exclude(status=Exam.Status.PENDING)
+            if is_assigned(e, student_id)
+        ]
 
     return Response(
         [
@@ -354,6 +362,10 @@ def start_session(request, exam_id):
 
     data = request.data if isinstance(request.data, dict) else {}
     student_id = data.get("studentId")
+    if request.user_role == "STUDENT" and not is_assigned(
+        exam, getattr(request, "student_id", None)
+    ):
+        return error("Exam not found", 404)
     if request.user_role == "STUDENT":
         # Students can only start sessions for themselves.
         if student_id in (None, ""):
@@ -681,3 +693,8 @@ def get_session(request, attempt_id):
             ],
         }
     )
+
+def is_assigned(exam, student_id):
+    if not student_id:
+        return False
+    return str(student_id) in {str(s) for s in exam.specific_student_ids}
