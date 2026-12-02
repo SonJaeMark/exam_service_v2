@@ -21,11 +21,11 @@ urlpatterns = [
         views.get_session,
         name="exam-session-detail",
     ),
-    re_path(
-        r"^exam/(?P<exam_id>[^/]+)/questions/?$",
-        views.add_question,
-        name="exam-add-question",
-    ),
+    # re_path(
+    #     r"^exam/(?P<exam_id>[^/]+)/questions/?$",
+    #     views.add_question,
+    #     name="exam-add-question",
+    # ),
     re_path(
         r"^exam/(?P<exam_id>[^/]+)/sessions/start/?$",
         views.start_session,
