@@ -31,4 +31,9 @@ urlpatterns = [
         views.start_session,
         name="exam-start-session",
     ),
+    re_path(
+        r"^exam/(?P<exam_id>[^/]+)/questions/?$",
+        views.questions,
+        name="exam-questions",
+    ),
 ]

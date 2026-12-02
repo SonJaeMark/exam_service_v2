@@ -231,8 +231,76 @@ def list_exams(request):
         ]
     )
 
+@api_view(["GET", "POST"])
+def questions(request, exam_id):
+    if request.method == "POST":
+        return add_question(request, exam_id)
+    return list_questions(request, exam_id)
 
-@api_view(["POST"])
+
+def list_questions(request, exam_id):
+    if request.user_role not in ALL_ROLES:
+        return error("Forbidden", 403)
+
+    is_student = request.user_role == "STUDENT"
+    attempt = None
+
+    if is_student:
+        exam = Exam.objects.filter(exam_id=exam_id).first()
+        if (
+            exam is None
+            or exam.status == Exam.Status.PENDING
+            or not is_assigned(exam, getattr(request, "student_id", None))
+        ):
+            return error("Exam not found", 404)
+        attempt = Attempt.objects.filter(
+            exam=exam, student_id__in=my_ids(request)
+        ).first()
+        if attempt is None or attempt.status != Attempt.Status.IN_PROGRESS:
+            return error("Start the exam before viewing its questions", 403)
+    else:
+        exam, failure = exam_for_instructor_or_admin(request, exam_id)
+        if failure:
+            return failure
+
+    items = []
+    for q in exam.questions.prefetch_related("choices"):
+        item = {
+            "questionId": q.question_id,
+            "orderNumber": q.order_number,
+            "questionText": q.question_text,
+            "questionType": q.question_type,
+            "points": float(q.points),
+        }
+        if q.question_type in CHOICE_TYPES:
+            # Choices have no order field. Sort by id so the order is stable
+            # between reloads, and put "True" before "False" for TRUE_FALSE.
+            choices = sorted(
+                q.choices.all(),
+                key=lambda c: (c.choice_text.strip().lower() != "true", c.choice_id),
+            )
+            item["choices"] = [
+                {"choiceId": c.choice_id, "choiceText": c.choice_text}
+                | ({} if is_student else {"isCorrect": c.is_correct})
+                for c in choices
+            ]
+        if not is_student and q.question_type == Question.Type.IDENTIFICATION:
+            item["correctAnswer"] = q.correct_answer
+        items.append(item)
+
+    return Response(
+        {
+            "examId": exam.exam_id,
+            "title": exam.title,
+            "instruction": exam.instruction,
+            "duration": exam.duration,
+            "attemptId": attempt.attempt_id if attempt else None,
+            "timeRemaining": attempt.time_remaining if attempt else None,
+            "questions": items,
+        }
+    )
+
+# @api_view(["POST"])
 def add_question(request, exam_id):
     if request.user_role not in INSTRUCTOR_ROLES:
         return error("Forbidden", 403)
