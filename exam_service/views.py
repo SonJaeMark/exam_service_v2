@@ -428,13 +428,19 @@ def start_session(request, exam_id):
     if request.user_role not in ALL_ROLES:
         return error("Forbidden", 403)
 
+    exam = Exam.objects.filter(exam_id=exam_id).first()
+    if exam is None:
+        return error("Exam not found", 404)
+
     data = request.data if isinstance(request.data, dict) else {}
     student_id = data.get("studentId")
-    if request.user_role == "STUDENT" and not is_assigned(
-        exam, getattr(request, "student_id", None)
-    ):
-        return error("Exam not found", 404)
+
     if request.user_role == "STUDENT":
+        # Not assigned to this student, or not published yet: pretend it doesn't exist.
+        if exam.status == Exam.Status.PENDING or not is_assigned(
+            exam, getattr(request, "student_id", None)
+        ):
+            return error("Exam not found", 404)
         # Students can only start sessions for themselves.
         if student_id in (None, ""):
             student_id = request.user_code
@@ -444,13 +450,9 @@ def start_session(request, exam_id):
         return error("studentId is required", 400)
     student_id = str(student_id).strip()[:64]
 
-    exam = Exam.objects.filter(exam_id=exam_id).first()
-    if exam is None:
-        return error("Exam not found", 404)
-
     if settings.ENFORCE_EXAM_WINDOW:
         now = timezone.now()
-        if exam.status == Exam.Status.PENDING or exam.status == Exam.Status.CLOSED:
+        if exam.status in (Exam.Status.PENDING, Exam.Status.CLOSED):
             return error("Exam is not open", 403)
         if (exam.start_time and now < exam.start_time) or (
             exam.end_time and now > exam.end_time
