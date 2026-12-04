@@ -218,18 +218,33 @@ def list_exams(request):
             if is_assigned(e, student_id)
         ]
 
-    return Response(
-        [
-            {
-                "examId": e.exam_id,
-                "title": e.title,
-                "duration": e.duration,
-                "startTime": iso(e.start_time),
-                "endTime": iso(e.end_time),
-            }
-            for e in queryset
-        ]
-    )
+    # Students also get their own attempt status per exam.
+    attempts = {}
+    if request.user_role == "STUDENT":
+        for a in Attempt.objects.filter(
+            exam_id__in=[e.exam_id for e in queryset],
+            student_id__in=my_ids(request),
+        ):
+            # If there are two rows for one exam, keep the submitted one.
+            if a.exam_id not in attempts or a.status == Attempt.Status.SUBMITTED:
+                attempts[a.exam_id] = a
+
+    items = []
+    for e in queryset:
+        item = {
+            "examId": e.exam_id,
+            "title": e.title,
+            "duration": e.duration,
+            "startTime": iso(e.start_time),
+            "endTime": iso(e.end_time),
+        }
+        if request.user_role == "STUDENT":
+            attempt = attempts.get(e.exam_id)
+            item["attemptId"] = attempt.attempt_id if attempt else None
+            item["attemptStatus"] = attempt.status if attempt else None
+        items.append(item)
+
+    return Response(items)
 
 @api_view(["GET", "POST"])
 def questions(request, exam_id):
