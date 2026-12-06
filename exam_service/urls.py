@@ -21,6 +21,11 @@ urlpatterns = [
         views.get_session,
         name="exam-session-detail",
     ),
+        re_path(
+        r"^exam/sessions/(?P<attempt_id>[^/]+)/regrade/?$",
+        views.regrade,
+        name="exam-regrade",
+    ),
     # re_path(
     #     r"^exam/(?P<exam_id>[^/]+)/questions/?$",
     #     views.add_question,

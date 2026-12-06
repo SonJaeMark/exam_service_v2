@@ -1,5 +1,5 @@
 from decimal import Decimal, InvalidOperation
-
+from .grading_client import send_to_grading_async
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.http import JsonResponse
@@ -719,6 +719,7 @@ def submit_session(request, attempt_id):
         attempt.save(
             update_fields=["status", "submitted_at", "last_saved_at", "time_remaining"]
         )
+        transaction.on_commit(lambda: send_to_grading_async(attempt_id))
 
     return Response(
         {
@@ -783,3 +784,18 @@ def is_assigned(exam, student_id):
     if not student_id:
         return False
     return str(student_id) in {str(s) for s in exam.specific_student_ids}
+
+@api_view(["POST"])
+def regrade(request, attempt_id):
+    """Re-send a submitted attempt to the Grading Service (instructor owner / admin)."""
+    if request.user_role not in INSTRUCTOR_ROLES:
+        return error("Forbidden", 403)
+    attempt = Attempt.objects.select_related("exam").filter(attempt_id=attempt_id).first()
+    if attempt is None:
+        return error("Attempt not found", 404)
+    if request.user_role != "ADMIN" and attempt.exam.instructor_id not in my_ids(request):
+        return error("Forbidden", 403)
+    if attempt.status != Attempt.Status.SUBMITTED:
+        return error("Attempt is not submitted yet", 409)
+    send_to_grading_async(attempt_id)
+    return Response({"attemptId": attempt_id, "queued": True}, status=202)

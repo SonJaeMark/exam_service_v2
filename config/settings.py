@@ -139,3 +139,8 @@ REST_FRAMEWORK = {
 # 1 = enforce exam status and startTime/endTime (use in production)
 
 ENFORCE_EXAM_WINDOW = os.environ.get("ENFORCE_EXAM_WINDOW", "0") == "1"
+
+# ---------------------------------------------------- grading hand-off
+GRADING_SERVICE_URL = os.environ.get("GRADING_SERVICE_URL", "")
+# Used when an exam has no passingScore (percent of total points)
+DEFAULT_PASSING_PERCENT = int(os.environ.get("DEFAULT_PASSING_PERCENT", "75"))
