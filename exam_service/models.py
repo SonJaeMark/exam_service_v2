@@ -107,6 +107,11 @@ class Attempt(models.Model):
         PAUSED = "PAUSED"
         SUBMITTED = "SUBMITTED"
 
+    class GradingStatus(models.TextChoices):
+        UNGRADED = "UNGRADED"
+        PENDING_REVIEW = "PENDING_REVIEW"
+        GRADED = "GRADED"
+
     attempt_id = models.CharField(
         max_length=32, primary_key=True, default=new_attempt_id, editable=False
     )
@@ -120,13 +125,24 @@ class Attempt(models.Model):
     last_saved_at = models.DateTimeField(null=True, blank=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
 
+    # --- checking / score ---
+    grading_status = models.CharField(
+        max_length=20, choices=GradingStatus.choices, default=GradingStatus.UNGRADED
+    )
+    score = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("0.00"))
+    total_points = models.DecimalField(
+        max_digits=8, decimal_places=2, default=Decimal("0.00")
+    )
+    percentage = models.FloatField(default=0)
+    passed = models.BooleanField(null=True, blank=True)
+    graded_at = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         constraints = [  # noqa: RUF012
             models.UniqueConstraint(
                 fields=["exam", "student_id"], name="one_attempt_per_student_per_exam"
             )
         ]
-
 
 class Answer(models.Model):
     attempt = models.ForeignKey(
@@ -143,5 +159,36 @@ class Answer(models.Model):
         constraints = [  # noqa: RUF012
             models.UniqueConstraint(
                 fields=["attempt", "question"], name="one_answer_per_question"
+            )
+        ]
+
+class QuestionResult(models.Model):
+    """The checked score of one question inside one attempt."""
+
+    class Status(models.TextChoices):
+        AUTO_GRADED = "AUTO_GRADED"
+        NEEDS_REVIEW = "NEEDS_REVIEW"
+        MANUALLY_GRADED = "MANUALLY_GRADED"
+
+    attempt = models.ForeignKey(
+        Attempt, on_delete=models.CASCADE, related_name="question_results"
+    )
+    question = models.ForeignKey(Question, on_delete=models.CASCADE, related_name="+")
+    points_possible = models.DecimalField(max_digits=6, decimal_places=2)
+    points_earned = models.DecimalField(
+        max_digits=6, decimal_places=2, default=Decimal("0.00")
+    )
+    is_correct = models.BooleanField(default=False)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.NEEDS_REVIEW
+    )
+    feedback = models.TextField(blank=True, default="")
+    graded_by = models.CharField(max_length=64, blank=True, default="")
+    graded_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [  # noqa: RUF012
+            models.UniqueConstraint(
+                fields=["attempt", "question"], name="one_result_per_question"
             )
         ]

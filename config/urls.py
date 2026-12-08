@@ -26,4 +26,5 @@ urlpatterns = [
     path("health", health_check, name="health"),
     path("api/v1/health", health_check, name="api-v1-health"),
     path("api/v1/", include("exam_service.urls")),
+    path("api/v2/exam/", include("exam_service.urls_v2")),
 ]
