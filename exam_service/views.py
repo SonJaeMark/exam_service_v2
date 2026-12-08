@@ -477,10 +477,21 @@ def start_session(request, exam_id):
         ):
             return error("Exam is outside its scheduled time window", 403)
 
+        # Only a student's own JWT tells us their email; staff-started sessions have none.
+    student_email = (
+        (getattr(request, "user_email", None) or "").strip()
+        if request.user_role == "STUDENT"
+        else ""
+    )
+
     existing = Attempt.objects.filter(exam=exam, student_id=student_id).first()
     if existing:
         if existing.status == Attempt.Status.SUBMITTED:
             return error("This exam was already submitted", 409)
+        # Fill in the email for attempts created before this field existed.
+        if student_email and not existing.student_email:
+            existing.student_email = student_email
+            existing.save(update_fields=["student_email"])
         return Response(attempt_json(existing), status=200)  # resume
 
     try:
@@ -488,6 +499,7 @@ def start_session(request, exam_id):
             attempt = Attempt.objects.create(
                 exam=exam,
                 student_id=student_id,
+                student_email=student_email,
                 time_remaining=exam.duration * 60,
             )
     except IntegrityError:  # double click / two devices at once
@@ -764,7 +776,7 @@ def get_session(request, attempt_id):
         {
             "attemptId": attempt.attempt_id,
             "examId": attempt.exam_id,
-            "studentId": attempt.student_id,
+            "studentEmail": attempt.student_email or None,
             "status": attempt.status,
             "startedAt": iso(attempt.started_at),
             "submittedAt": iso(attempt.submitted_at),
