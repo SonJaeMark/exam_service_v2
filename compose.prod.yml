@@ -11,4 +11,4 @@ services:
     environment:
       - DEBUG=0
       - COLLECT_STATIC=1
-      - RUN_MIGRATIONS=1
+      - RUN_MIGRATIONS=0
