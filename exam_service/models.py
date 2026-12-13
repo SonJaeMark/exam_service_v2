@@ -117,7 +117,8 @@ class Attempt(models.Model):
     )
     exam = models.ForeignKey(Exam, on_delete=models.CASCADE, related_name="attempts")
     student_id = models.CharField(max_length=64, db_index=True)
-    student_email = models.EmailField(blank=True, default="")   # NEW
+    student_email = models.EmailField(blank=True, default="")  # NEW
+    student_name = models.CharField(max_length=255, blank=True, default="")
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.IN_PROGRESS
     )
@@ -125,7 +126,6 @@ class Attempt(models.Model):
     time_remaining = models.IntegerField(help_text="Seconds")
     last_saved_at = models.DateTimeField(null=True, blank=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
-    
 
     # --- checking / score ---
     grading_status = models.CharField(
@@ -146,6 +146,7 @@ class Attempt(models.Model):
             )
         ]
 
+
 class Answer(models.Model):
     attempt = models.ForeignKey(
         Attempt, on_delete=models.CASCADE, related_name="answers"
@@ -163,6 +164,7 @@ class Answer(models.Model):
                 fields=["attempt", "question"], name="one_answer_per_question"
             )
         ]
+
 
 class QuestionResult(models.Model):
     """The checked score of one question inside one attempt."""

@@ -47,6 +47,20 @@ def my_ids(request):
     return ids
 
 
+def student_name_from_request(request):
+    """The student's full name from their verified JWT (`fullName` claim), or "".
+
+    Only a student's own token is trusted for this; staff-started sessions have no
+    name. A missing or non-text claim just means "unknown".
+    """
+    if request.user_role != "STUDENT":
+        return ""
+    claim = (getattr(request, "auth_claims", None) or {}).get("fullName")
+    if not isinstance(claim, str):
+        return ""
+    return " ".join(claim.split())[:255]
+
+
 def clean_int(value, minimum=0):
     """int >= minimum or None (bools and floats with decimals are rejected)."""
     if isinstance(value, bool):
@@ -477,21 +491,29 @@ def start_session(request, exam_id):
         ):
             return error("Exam is outside its scheduled time window", 403)
 
-        # Only a student's own JWT tells us their email; staff-started sessions have none.
+    # Only a student's own JWT tells us their email and name; staff-started
+    # sessions have neither.
     student_email = (
         (getattr(request, "user_email", None) or "").strip()
         if request.user_role == "STUDENT"
         else ""
     )
+    student_name = student_name_from_request(request)
 
     existing = Attempt.objects.filter(exam=exam, student_id=student_id).first()
     if existing:
         if existing.status == Attempt.Status.SUBMITTED:
             return error("This exam was already submitted", 409)
-        # Fill in the email for attempts created before this field existed.
+        # Fill in email/name for attempts created before those fields existed.
+        backfill = []
         if student_email and not existing.student_email:
             existing.student_email = student_email
-            existing.save(update_fields=["student_email"])
+            backfill.append("student_email")
+        if student_name and not existing.student_name:
+            existing.student_name = student_name
+            backfill.append("student_name")
+        if backfill:
+            existing.save(update_fields=backfill)
         return Response(attempt_json(existing), status=200)  # resume
 
     try:
@@ -500,6 +522,7 @@ def start_session(request, exam_id):
                 exam=exam,
                 student_id=student_id,
                 student_email=student_email,
+                student_name=student_name,
                 time_remaining=exam.duration * 60,
             )
     except IntegrityError:  # double click / two devices at once

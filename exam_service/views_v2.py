@@ -338,6 +338,8 @@ def exam_results(request, exam_id):
     rows = []
     for a in attempts:
         row = summary(a)
+        row["studentName"] = a.student_name or None  # add
+        row["studentEmail"] = a.student_email or None  # add
         row["result"] = label(a)
         rows.append(row)
     return Response(
