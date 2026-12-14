@@ -44,6 +44,7 @@ def summary(attempt, reveal=True):
         "examId": attempt.exam_id,
         "examTitle": attempt.exam.title,
         "studentId": attempt.student_id,
+        "studentName": attempt.student_name or None,
         "gradingStatus": attempt.grading_status,
         "passingPercent": passing_percent(attempt.exam),
         "submittedAt": iso(attempt.submitted_at),
@@ -181,6 +182,7 @@ def reviews(request):
                 "examId": r.attempt.exam_id,
                 "studentId": r.attempt.student_id,
                 "questionId": r.question_id,
+                "studentName": r.attempt.student_name or None,  # NEW
                 "questionText": r.question.question_text,
                 "questionType": r.question.question_type,
                 "studentAnswer": (a.answer_text or None) if a else None,
@@ -369,6 +371,7 @@ def export_results(request, exam_id):
     writer.writerow(
         [
             "student_id",
+            "student_name",  # NEW
             "score",
             "total_points",
             "percentage",

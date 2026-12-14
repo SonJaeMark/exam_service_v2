@@ -498,22 +498,27 @@ def start_session(request, exam_id):
         if request.user_role == "STUDENT"
         else ""
     )
-    student_name = student_name_from_request(request)
+
+    student_name = (
+        (getattr(request, "user_name", None) or "").strip()[:255]
+        if request.user_role == "STUDENT"
+        else ""
+    )
 
     existing = Attempt.objects.filter(exam=exam, student_id=student_id).first()
     if existing:
         if existing.status == Attempt.Status.SUBMITTED:
             return error("This exam was already submitted", 409)
-        # Fill in email/name for attempts created before those fields existed.
-        backfill = []
+        # Fill in fields for attempts created before they existed.
+        updates = []
         if student_email and not existing.student_email:
             existing.student_email = student_email
-            backfill.append("student_email")
+            updates.append("student_email")
         if student_name and not existing.student_name:
             existing.student_name = student_name
-            backfill.append("student_name")
-        if backfill:
-            existing.save(update_fields=backfill)
+            updates.append("student_name")
+        if updates:
+            existing.save(update_fields=updates)
         return Response(attempt_json(existing), status=200)  # resume
 
     try:
@@ -522,7 +527,7 @@ def start_session(request, exam_id):
                 exam=exam,
                 student_id=student_id,
                 student_email=student_email,
-                student_name=student_name,
+                student_name=student_name,  # NEW
                 time_remaining=exam.duration * 60,
             )
     except IntegrityError:  # double click / two devices at once
