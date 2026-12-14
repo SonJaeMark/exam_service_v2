@@ -46,7 +46,7 @@ class UserContextMiddleware:
         request.user_code = claims["sub"]
         request.user_role = claims["role"]
         request.user_email = claims.get("email")
-        request.user_name = claims.get("name")  # NEW
+        request.user_name = claims.get("fullName") or claims.get("name")
         request.student_id = claims.get("studentId")
         request.year_level = claims.get("yearLevel")
         request.auth_claims = claims
